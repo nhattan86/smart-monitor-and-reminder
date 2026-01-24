@@ -1,0 +1,14 @@
+services:
+  smart-monitor-and-reminder:
+    build: .
+    container_name: smart-monitor-and-reminder
+    restart: always
+    environment:
+      - TZ=Asia/Ho_Chi_Minh
+    volumes:
+      - ./config.json:/app/config.json:ro
+      - ./mqtt-info.json:/app/mqtt-info.json:ro
+    # networks:
+    #   - default
+    # Optional: if MQTT broker is on host network
+    network_mode: host
