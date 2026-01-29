@@ -1,3 +1,17 @@
+# Smart Monitor and Reminder - Dependencies (Jan 2026)
+# Updated to latest stable versions
+
+# MQTT client for message publishing
 paho-mqtt>=2.1.0
+
+# HTTP requests for API calls
 requests>=2.32.3
+
+# System metrics collection (CPU, RAM, Temp)
 psutil>=6.1.1
+
+# Better date/time handling
+python-dateutil>=2.9.0
+
+# Rate limiting for API calls
+ratelimit>=2.2.1

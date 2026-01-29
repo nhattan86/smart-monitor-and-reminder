@@ -8,7 +8,15 @@ services:
     volumes:
       - ./config.json:/app/config.json:ro
       - ./mqtt-info.json:/app/mqtt-info.json:ro
+    # Health check defined in Dockerfile
     # networks:
     #   - default
     # Optional: if MQTT broker is on host network
     network_mode: host
+    # Resource limits (optional)
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 64M

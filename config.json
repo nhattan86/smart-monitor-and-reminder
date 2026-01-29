@@ -31,12 +31,37 @@
     "weather_long": 106.63
   },
   "send_system_metrics": true,
+  "randomization": {
+    "enabled": true,
+    "variance_percent": 0.3,
+    "min_interval_seconds": 30,
+    "max_interval_seconds": 1800
+  },
+  "pomodoro": {
+    "enabled": true,
+    "work_minutes": 25,
+    "short_break_minutes": 5,
+    "long_break_minutes": 15,
+    "sessions_before_long_break": 4
+  },
+  "focus_mode": {
+    "enabled": false,
+    "quiet_hours_start": 9,
+    "quiet_hours_end": 12,
+    "reduced_frequency_multiplier": 2.0
+  },
+  "daily_summary": {
+    "enabled": true,
+    "summary_hour": 17,
+    "include_stats": true
+  },
   "intervals": {
-    "normal_mode_minutes": 10,
-    "active_mode_minutes": 10,
-    "final_countdown_minutes": 1,
-    "evening_mode_minutes": 5,
-    "sleep_mode_minutes": 15,
+    "normal_mode_minutes": 7,
+    "active_mode_minutes": 7,
+    "final_countdown_minutes": 0.5,
+    "evening_mode_minutes": 3,
+    "sleep_mode_minutes": 10,
+    "morning_mode_minutes": 3,
     "break_reminder_minutes": 45,
     "eye_reminder_minutes": 20,
     "breathing_reminder_minutes": 60,
