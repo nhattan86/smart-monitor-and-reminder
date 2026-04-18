@@ -7,8 +7,22 @@ import html
 import json
 import os
 import psutil
+import logging
 from collections import deque
-from typing import Optional, Callable
+from typing import Optional, Callable, Tuple
+from dataclasses import dataclass, field
+
+# --- LOGGING SETUP ---
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(message)s',
+    datefmt='%H:%M:%S'
+)
+logger = logging.getLogger(__name__)
+
+# --- VERSION INFO ---
+__version__ = "2.1.0"
+__updated__ = "2026-01-29"
 
 # --- LOAD CONFIGURATION FROM JSON ---
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
@@ -50,7 +64,7 @@ if not mqtt_config:
     # Fallback to main config if mqtt-info.json is missing or empty
     mqtt_config = CONFIG.get("mqtt", {})
 
-MQTT_BROKER = mqtt_config.get("broker", "100.78.7.115")
+MQTT_BROKER = mqtt_config.get("broker", "127.0.0.1")
 MQTT_PORT = mqtt_config.get("port", 1883)
 MQTT_TOPIC = mqtt_config.get("topic", "office/countdown")
 CLIENT_ID = mqtt_config.get("client_id", "TimeAnnouncer_Bot")
@@ -72,15 +86,43 @@ WEATHER_LONG = location_config.get("weather_long", 106.63)
 
 # Interval settings
 interval_config = CONFIG.get("intervals", {})
-NORMAL_MODE_MINS = interval_config.get("normal_mode_minutes", 10)
-ACTIVE_MODE_MINS = interval_config.get("active_mode_minutes", 10)
-FINAL_COUNTDOWN_MINS = interval_config.get("final_countdown_minutes", 1)
-EVENING_MODE_MINS = interval_config.get("evening_mode_minutes", 1)
-SLEEP_MODE_MINS = interval_config.get("sleep_mode_minutes", 5)
+NORMAL_MODE_MINS = interval_config.get("normal_mode_minutes", 7)
+ACTIVE_MODE_MINS = interval_config.get("active_mode_minutes", 7)
+FINAL_COUNTDOWN_MINS = interval_config.get("final_countdown_minutes", 0.5)
+EVENING_MODE_MINS = interval_config.get("evening_mode_minutes", 3)
+SLEEP_MODE_MINS = interval_config.get("sleep_mode_minutes", 10)
+MORNING_MODE_MINS = interval_config.get("morning_mode_minutes", 3)
 BREAK_REMINDER_MINS = interval_config.get("break_reminder_minutes", 45)
 EYE_REMINDER_MINS = interval_config.get("eye_reminder_minutes", 20)
 BREATHING_REMINDER_MINS = interval_config.get("breathing_reminder_minutes", 60)
 WATER_REMINDER_MINS = interval_config.get("water_reminder_minutes", 30)
+
+# Randomization settings
+random_config = CONFIG.get("randomization", {})
+RANDOM_ENABLED = random_config.get("enabled", True)
+RANDOM_VARIANCE = random_config.get("variance_percent", 0.3)
+RANDOM_MIN_SECONDS = random_config.get("min_interval_seconds", 30)
+RANDOM_MAX_SECONDS = random_config.get("max_interval_seconds", 1800)
+
+# Pomodoro settings
+pomodoro_config = CONFIG.get("pomodoro", {})
+POMODORO_ENABLED = pomodoro_config.get("enabled", True)
+POMODORO_WORK_MINS = pomodoro_config.get("work_minutes", 25)
+POMODORO_SHORT_BREAK = pomodoro_config.get("short_break_minutes", 5)
+POMODORO_LONG_BREAK = pomodoro_config.get("long_break_minutes", 15)
+POMODORO_SESSIONS = pomodoro_config.get("sessions_before_long_break", 4)
+
+# Focus mode settings
+focus_config = CONFIG.get("focus_mode", {})
+FOCUS_ENABLED = focus_config.get("enabled", False)
+FOCUS_START_HOUR = focus_config.get("quiet_hours_start", 9)
+FOCUS_END_HOUR = focus_config.get("quiet_hours_end", 12)
+FOCUS_MULTIPLIER = focus_config.get("reduced_frequency_multiplier", 2.0)
+
+# Daily summary settings
+summary_config = CONFIG.get("daily_summary", {})
+DAILY_SUMMARY_ENABLED = summary_config.get("enabled", True)
+DAILY_SUMMARY_HOUR = summary_config.get("summary_hour", 17)
 
 # Content weights
 CONTENT_WEIGHTS = CONFIG.get("content_weights", {})
@@ -203,13 +245,24 @@ def get_system_metrics() -> str:
 
 
 # --- SESSION TRACKING ---
+@dataclass
+class PomodoroState:
+    """Track Pomodoro timer state."""
+    active: bool = False
+    current_session: int = 0
+    total_sessions: int = 0
+    work_start_time: Optional[datetime.datetime] = None
+    on_break: bool = False
+    break_end_time: Optional[datetime.datetime] = None
+
+
 class SessionStats:
     def __init__(self):
         self.messages_sent = 0
         self.api_calls = 0
         self.api_failures = 0
         self.start_time = get_now_local()
-        self.content_history = deque(maxlen=10)  # Avoid repeating same content
+        self.content_history = deque(maxlen=20)  # Avoid repeating same content
         self.last_break_reminder = None
         self.last_eye_reminder = None
         self.last_breathing_reminder = None
@@ -218,16 +271,57 @@ class SessionStats:
         self.songs_suggested = []  # Track suggested songs to avoid repeats
         self.cached_songs = []  # Cache fetched songs from API
         self.song_cache_time = None  # When songs were cached
+        self.daily_summary_sent = False  # Track if daily summary was sent
+        self.last_summary_date = None
+        self.pomodoro = PomodoroState()
+        self.focus_mode_active = False
+        self.content_types_sent = {}  # Track content variety
+        self.last_intervals = deque(maxlen=10)  # Track recent intervals for stats
     
     def add_message(self, content_type: str):
         self.messages_sent += 1
         self.content_history.append(content_type)
+        self.content_types_sent[content_type] = self.content_types_sent.get(content_type, 0) + 1
     
     def get_uptime(self) -> str:
         delta = get_now_local() - self.start_time
         hours, remainder = divmod(int(delta.total_seconds()), 3600)
         minutes, _ = divmod(remainder, 60)
         return f"{hours}h {minutes}m"
+    
+    def get_daily_summary(self) -> str:
+        """Generate end-of-day summary statistics."""
+        top_content = sorted(self.content_types_sent.items(), key=lambda x: x[1], reverse=True)[:5]
+        avg_interval = sum(self.last_intervals) / len(self.last_intervals) if self.last_intervals else 0
+        
+        summary = f"""📊 DAILY SUMMARY - {get_now_local().strftime('%Y-%m-%d')}
+{'═' * 40}
+
+📨 Messages Sent: {self.messages_sent}
+🌐 API Calls: {self.api_calls} (Failures: {self.api_failures})
+🎵 Songs Suggested: {len(self.songs_suggested)}
+🍅 Pomodoro Sessions: {self.pomodoro.total_sessions}
+⏱️ Avg Interval: {avg_interval/60:.1f} minutes
+⏰ Uptime: {self.get_uptime()}
+
+📈 Top Content Types:
+"""
+        for i, (content, count) in enumerate(top_content, 1):
+            summary += f"   {i}. {content}: {count}\n"
+        
+        summary += f"""
+{'═' * 40}
+💪 Great job today! See you tomorrow! ✨"""
+        return summary
+    
+    def reset_daily(self):
+        """Reset daily counters."""
+        self.messages_sent = 0
+        self.api_calls = 0
+        self.api_failures = 0
+        self.content_types_sent = {}
+        self.daily_summary_sent = False
+        self.pomodoro.total_sessions = 0
 
 stats = SessionStats()
 
@@ -362,6 +456,254 @@ RANDOM_WISDOM = messages_config.get("random_wisdom", [
     "🌊 You can't stop the waves, but you can learn to surf.",
     "🔥 The only way to do great work is to love what you do.",
 ])
+
+# ============================================================
+# 🤪 CRAZY & FUNNY FEATURES
+# ============================================================
+
+ROAST_MESSAGES = [
+    "🔥 ROAST: You've been staring at that screen so long, your eyes filed a complaint!",
+    "🔥 ROAST: Your keyboard is tired of your typos. It's considering a career change.",
+    "🔥 ROAST: If procrastination was a sport, you'd still be late to practice!",
+    "🔥 ROAST: Your code has more bugs than a picnic in summer!",
+    "🔥 ROAST: Even your coffee is judging your life choices right now.",
+    "🔥 ROAST: Your posture is so bad, the Hunchback of Notre Dame is concerned.",
+    "🔥 ROAST: You've checked your phone so many times, it needs a restraining order.",
+    "🔥 ROAST: Your to-do list just laughed at your optimism.",
+    "🔥 ROAST: The only thing you've completed today is avoiding work. Well done!",
+    "🔥 ROAST: Your chair has more back support than your decisions.",
+]
+
+CHAOS_MESSAGES = [
+    "🌪️ CHAOS MODE: What if you replied to all emails with only emojis today?",
+    "🎲 CHAOS MODE: Spin around in your chair 3 times. Right now. DO IT.",
+    "🤡 CHAOS MODE: Send your boss a message that just says 'I know what you did.'",
+    "💀 CHAOS MODE: Pretend your keyboard is lava for the next 30 seconds!",
+    "🎭 CHAOS MODE: Talk to your rubber duck. OUT LOUD. Assert dominance.",
+    "🌶️ CHAOS MODE: Rate your last commit message like it's a Yelp review.",
+    "🎪 CHAOS MODE: Stand up and do a tiny dance. Your plant is watching.",
+    "👻 CHAOS MODE: Reply 'per my last email' but make it sound threatening.",
+    "🦆 CHAOS MODE: Quack at your screen. It helps. Trust me.",
+    "🎰 CHAOS MODE: Close your eyes and type for 5 seconds. Send it to #random.",
+]
+
+EXISTENTIAL_THOUGHTS = [
+    "🤔 DEEP THOUGHT: If you fix a bug but no one reviews your PR, does it really exist?",
+    "🧠 DEEP THOUGHT: We're all just advanced autocomplete for the universe.",
+    "💭 DEEP THOUGHT: Your code will outlive you. Is it worthy?",
+    "🌌 DEEP THOUGHT: In the grand scheme of things, this meeting could've been an email.",
+    "🔮 DEEP THOUGHT: Every 'temporary fix' is permanent until proven otherwise.",
+    "🌀 DEEP THOUGHT: You're not stuck in traffic. You ARE the traffic.",
+    "💫 DEEP THOUGHT: Somewhere, a senior dev is still googling basic syntax.",
+    "🎭 DEEP THOUGHT: We pretend to work, they pretend to pay us. Balance.",
+    "🌙 DEEP THOUGHT: Sleep is just death being shy. Anyway, back to work!",
+    "🔄 DEEP THOUGHT: Ctrl+Z doesn't work in real life. I've tried.",
+]
+
+DRAMATIC_COUNTDOWNS = [
+    "⚠️ ALERT: Only {mins} minutes until FREEDOM! Can you taste it?!",
+    "🚨 RED ALERT: {mins} minutes remain! This is NOT a drill!",
+    "💥 DEFCON 1: {mins} minutes to go-home-o'clock!",
+    "🎬 PLOT TWIST: There are only {mins} minutes left in today's episode!",
+    "🏃 RUN: {mins} minutes until you can legally leave!",
+    "⏰ TICK TOCK: {mins} minutes... the clock is MOCKING you!",
+    "🎢 FINAL DESCENT: {mins} minutes until landing at Home Station!",
+    "🔔 DING DING: {mins} rounds left in this boxing match called work!",
+]
+
+SARCASTIC_MOTIVATIONS = [
+    "👏 WOW: You're still here? That's... commitment? I guess?",
+    "🏆 ACHIEVEMENT UNLOCKED: Survived another hour without screaming!",
+    "⭐ GOLD STAR: For doing the bare minimum. We're proud. Kinda.",
+    "🎖️ MEDAL OF HONOR: For not rage-quitting. Yet.",
+    "📜 CERTIFICATE: This certifies you showed up. That's half the battle!",
+    "🥇 FIRST PLACE: In the 'still sitting here' competition!",
+    "💅 STUNNING: The way you're pretending to work is *chef's kiss*",
+    "🎭 OSCAR WORTHY: Your 'I'm busy' face deserves an award!",
+]
+
+WEIRD_FACTS = [
+    "🦑 WEIRD: Octopuses have three hearts. Your code has zero. Add some love!",
+    "🍌 WEIRD: Bananas are berries, but strawberries aren't. Your life is a lie.",
+    "🦷 WEIRD: Sharks existed before trees. Think about THAT in your next meeting.",
+    "🐌 WEIRD: Snails can sleep for 3 years. Same energy as legacy code.",
+    "🦩 WEIRD: Flamingos can only eat with their heads upside down. Relatable.",
+    "🐙 WEIRD: An octopus can fit through any hole larger than its beak. Be the octopus.",
+    "🦔 WEIRD: A group of hedgehogs is called a prickle. You're welcome.",
+    "🐝 WEIRD: Honey never spoils. Unlike your motivation. RIP.",
+    "🦈 WEIRD: Sharks don't have bones. Neither does your argument in that PR review.",
+]
+
+PASSIVE_AGGRESSIVE = [
+    "📧 FYI: As per my last reminder... DRINK WATER.",
+    "📎 Clippy says: It looks like you're avoiding your tasks. Need help procrastinating?",
+    "📌 GENTLE REMINDER: The deadline you're ignoring says hi.",
+    "🔔 NOT TO BE ANNOYING BUT: Your posture. Fix it. Please. I'm begging.",
+    "💌 FRIENDLY NOTE: The coffee machine misses you. Visit it. Now.",
+    "📝 JUST CHECKING IN: Are you working or just looking busy?",
+    "🎀 SWEETLY: Your break was 20 minutes ago. Just saying!",
+    "💐 WITH LOVE: Those tasks won't do themselves. Unfortunately.",
+]
+
+HYPE_MESSAGES = [
+    "🔥🔥🔥 LET'S GOOOOO! YOU'RE LITERALLY UNSTOPPABLE! 🔥🔥🔥",
+    "⚡⚡⚡ ABSOLUTE LEGEND! CODING GOD! KEYBOARD WARRIOR! ⚡⚡⚡",
+    "🚀🚀🚀 YOU'RE NOT JUST TYPING - YOU'RE CRAFTING DIGITAL MAGIC! 🚀🚀🚀",
+    "💪💪💪 BEAST MODE: ACTIVATED! CRUSH THOSE TASKS! 💪💪💪",
+    "🏆🏆🏆 CHAMPION MENTALITY! WINNER ENERGY! MAIN CHARACTER VIBES! 🏆🏆🏆",
+    "🎸🎸🎸 YOU'RE A ROCKSTAR! AIR GUITAR BREAK! 🎸🎸🎸",
+    "🌟🌟🌟 SHINE BRIGHT LIKE THE BRILLIANT DEVELOPER YOU ARE! 🌟🌟🌟",
+    "👑👑👑 BOW DOWN TO THE PRODUCTIVITY MONARCH! 👑👑👑",
+]
+
+CONSPIRACY_THEORIES = [
+    "🔺 THEORY: What if deadlines are just suggestions from a parallel universe?",
+    "👽 THEORY: Bugs don't exist. It's aliens testing our patience.",
+    "🕳️ THEORY: Meetings are portals to a dimension where time moves slower.",
+    "🦎 THEORY: The CEO is actually 3 interns in a trenchcoat.",
+    "📊 THEORY: Charts in presentations are just modern hieroglyphics.",
+    "☕ THEORY: Coffee machines are secretly mining crypto.",
+    "🖨️ THEORY: Printers can smell fear. That's why they always jam.",
+    "📡 THEORY: WiFi goes slow when you need it because it's SENTIENT.",
+]
+
+MINI_GAMES = [
+    """🎮 MINI-GAME: Rock Paper Scissors!
+Your move: 🪨 (you picked rock)
+Bot picks: ✂️ SCISSORS!
+YOU WIN! 🎉 +10 productivity points!""",
+    """🎮 MINI-GAME: Guess the Number (1-10)
+The number was: 7
+Did you guess it? If yes, take a cookie break! 🍪""",
+    """🎮 MINI-GAME: Word Scramble!
+Unscramble: EDCOUBGG
+Answer: DEBUGGING! 
+If you got it, you're officially smart! 🧠""",
+    """🎮 MINI-GAME: Quick Math!
+What's 7 x 8 + 6 - 10?
+Answer: 52!
+Brain: ACTIVATED ⚡""",
+    """🎮 MINI-GAME: Emoji Story!
+👨‍💻 + ☕ + 🐛 = 😤
+👨‍💻 + ☕ + ☕ + 🔧 = 😊
+Moral: More coffee = fixed bugs!""",
+]
+
+PLOT_TWISTS = [
+    "📺 PLOT TWIST: The bug was YOU all along! 😱",
+    "📺 PLOT TWIST: That feature request? It's been in production for 2 years!",
+    "📺 PLOT TWIST: The intern actually knows more than everyone!",
+    "📺 PLOT TWIST: The deadline... was FAKE! Just a test! ...kidding. It's real. RUN.",
+    "📺 PLOT TWIST: Your code worked on the first try?! Check the simulation. You're dreaming.",
+    "📺 PLOT TWIST: The meeting got cancelled! Oh wait, it got rescheduled. To now.",
+    "📺 PLOT TWIST: Friday is actually Thursday! Wait no, it's Monday. Sorry.",
+]
+
+
+def get_crazy_message() -> Optional[str]:
+    """Get a random crazy/funny message based on probability."""
+    roll = random.random()
+    
+    if roll < 0.1:  # 10% - Roast
+        return random.choice(ROAST_MESSAGES)
+    elif roll < 0.18:  # 8% - Chaos
+        return random.choice(CHAOS_MESSAGES)
+    elif roll < 0.26:  # 8% - Existential
+        return random.choice(EXISTENTIAL_THOUGHTS)
+    elif roll < 0.34:  # 8% - Sarcastic motivation
+        return random.choice(SARCASTIC_MOTIVATIONS)
+    elif roll < 0.42:  # 8% - Weird facts
+        return random.choice(WEIRD_FACTS)
+    elif roll < 0.50:  # 8% - Passive aggressive
+        return random.choice(PASSIVE_AGGRESSIVE)
+    elif roll < 0.60:  # 10% - Hype
+        return random.choice(HYPE_MESSAGES)
+    elif roll < 0.68:  # 8% - Conspiracy
+        return random.choice(CONSPIRACY_THEORIES)
+    elif roll < 0.76:  # 8% - Mini games
+        return random.choice(MINI_GAMES)
+    elif roll < 0.84:  # 8% - Plot twists
+        return random.choice(PLOT_TWISTS)
+    else:  # 16% - Dramatic countdown (only during work hours)
+        mins = get_minutes_remaining()
+        if mins > 0:
+            return random.choice(DRAMATIC_COUNTDOWNS).format(mins=mins)
+        return random.choice(HYPE_MESSAGES)
+
+
+def get_vibe_check() -> str:
+    """Random vibe check based on time and randomness."""
+    hour = get_now_local().hour
+    vibes = ["immaculate", "chaotic neutral", "unhinged but productive", 
+             "caffeinated disaster", "main character energy", "NPC mode",
+             "error 404: motivation not found", "vibing", "barely functional",
+             "suspiciously productive", "powered by spite", "on a roll"]
+    
+    energy_levels = ["☠️", "😴", "😐", "🙂", "😊", "😄", "🤩", "🔥", "⚡", "🚀"]
+    energy = energy_levels[min(9, max(0, (hour - 6) % 12))]
+    
+    return f"""🎯 VIBE CHECK
+━━━━━━━━━━━━━━━━━━━
+Current Vibe: {random.choice(vibes)}
+Energy Level: {energy} {'█' * random.randint(1, 10)}{'░' * random.randint(0, 5)}
+Chaos Index: {random.randint(1, 100)}%
+━━━━━━━━━━━━━━━━━━━"""
+
+
+def get_fortune_cookie() -> str:
+    """Generate a silly fortune cookie message."""
+    fortunes = [
+        "Your next commit will have zero bugs. Just kidding. LOL.",
+        "A meeting-free day is in your future. Ha! Got you!",
+        "You will find true love... in your debugger.",
+        "The code you seek is in another branch.",
+        "Beware of 'quick fixes' today. They multiply.",
+        "Your lucky numbers are: 200, 404, 500, 502.",
+        "A wild bug appears! It's super effective!",
+        "The Stack Overflow answer you need was posted in 2012.",
+        "Your aura today is: #FF6B6B (frustrated pink).",
+        "Trust the process. The process is caffeine.",
+        "An unexpected reboot will bring clarity.",
+        "Your code review will go smoothly. Opposite day!",
+    ]
+    
+    lucky_emojis = ["🍀", "🎲", "🔮", "🌙", "⭐", "🎰", "🦄"]
+    
+    return f"""🥠 FORTUNE COOKIE
+━━━━━━━━━━━━━━━━━━━
+{random.choice(lucky_emojis)} {random.choice(fortunes)}
+
+Lucky emoji: {random.choice(['🐛', '☕', '💻', '🎯', '🚀', '🦆'])}
+Lucky color: {random.choice(['#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#FF69B4'])}
+━━━━━━━━━━━━━━━━━━━"""
+
+
+def get_random_achievement() -> str:
+    """Generate a random fake achievement."""
+    achievements = [
+        ("☕ Caffeine Addict", "Consumed enough coffee to power a small city"),
+        ("🐛 Bug Whisperer", "Fixed a bug that made no sense"),
+        ("💀 Stack Overflow Survivor", "Copied code without understanding it"),
+        ("🎭 Meeting Warrior", "Survived a meeting that could've been an email"),
+        ("⌨️ Keyboard Destroyer", "Typed aggressively enough to scare coworkers"),
+        ("🦥 Procrastination Pro", "Delayed tasks with impressive creativity"),
+        ("🔥 Merge Conflict Resolver", "Resolved conflicts without crying"),
+        ("👻 Ghost Writer", "Wrote code so clean it scared you"),
+        ("🎪 Multitasking Maniac", "Had 47 tabs open and found the right one"),
+        ("🦆 Rubber Duck Therapist", "Explained problems to inanimate objects"),
+    ]
+    
+    title, desc = random.choice(achievements)
+    xp = random.randint(10, 9999)
+    
+    return f"""🏆 ACHIEVEMENT UNLOCKED!
+╔════════════════════════════╗
+║  {title}
+║  ────────────────────────
+║  {desc}
+║  
+║  +{xp} XP  {'⭐' * random.randint(1, 5)}
+╚════════════════════════════╝"""
 
 
 def get_minutes_remaining() -> int:
@@ -1662,6 +2004,24 @@ def get_work_message(minutes_left: int) -> str:
     if health:
         parts.append(f"{'─' * 30}\n⚕️ HEALTH REMINDER\n\n{health}")
     
+    # 30% chance for crazy content
+    if random.random() < 0.30:
+        crazy = get_crazy_message()
+        if crazy:
+            parts.append(f"{'─' * 30}\n{crazy}")
+    
+    # 15% chance for vibe check
+    if random.random() < 0.15:
+        parts.append(f"{'─' * 30}\n{get_vibe_check()}")
+    
+    # 10% chance for fortune cookie
+    if random.random() < 0.10:
+        parts.append(f"{'─' * 30}\n{get_fortune_cookie()}")
+    
+    # 8% chance for achievement
+    if random.random() < 0.08:
+        parts.append(f"{'─' * 30}\n{get_random_achievement()}")
+    
     # 40% chance for extra content
     if random.random() < 0.4:
         extra_content = get_random_content()
@@ -1723,11 +2083,23 @@ def get_evening_message() -> str:
     header = f"🌙 EVENING BROADCAST | {day_name} {current_time}\n\n"
     footer = f"\n\n{'─' * 30}\n{random.choice(EVENING_MESSAGES)}"
     
+    # 25% chance for crazy evening content
+    crazy_section = ""
+    if random.random() < 0.25:
+        crazy = get_crazy_message()
+        if crazy:
+            crazy_section = f"\n\n{'─' * 30}\n{crazy}"
+    
+    # 15% chance for fortune cookie in evening
+    fortune_section = ""
+    if random.random() < 0.15:
+        fortune_section = f"\n\n{'─' * 30}\n{get_fortune_cookie()}"
+    
     # Add session stats occasionally
     if random.random() < 0.2:
         footer += f"\n\n📊 Session: {stats.messages_sent} msgs | Uptime: {stats.get_uptime()}"
     
-    return header + content + footer
+    return header + content + crazy_section + fortune_section + footer
 
 
 def get_sleep_message() -> str:
@@ -1819,50 +2191,125 @@ def get_morning_greeting() -> str:
 # INTERVAL & PUBLISH LOGIC
 # ============================================================
 
+def get_randomized_interval(base_minutes: float) -> Tuple[int, float]:
+    """
+    Apply randomization to interval if enabled.
+    
+    Args:
+        base_minutes: Base interval in minutes
+        
+    Returns:
+        Tuple of (randomized_seconds, variance_applied)
+    """
+    if not RANDOM_ENABLED:
+        return int(base_minutes * 60), 0.0
+    
+    # Apply variance: ±RANDOM_VARIANCE% of base
+    variance = base_minutes * RANDOM_VARIANCE
+    randomized_minutes = base_minutes + random.uniform(-variance, variance)
+    
+    # Convert to seconds and clamp to bounds
+    seconds = int(randomized_minutes * 60)
+    seconds = max(RANDOM_MIN_SECONDS, min(RANDOM_MAX_SECONDS, seconds))
+    
+    actual_variance = (seconds / 60 - base_minutes) / base_minutes if base_minutes > 0 else 0
+    return seconds, actual_variance
+
+
+def is_focus_time() -> bool:
+    """Check if currently in focus/quiet hours."""
+    if not FOCUS_ENABLED:
+        return False
+    hour = get_now_local().hour
+    return FOCUS_START_HOUR <= hour < FOCUS_END_HOUR
+
+
 def get_sleep_interval(minutes_left: int) -> int:
     """
-    Dynamic sleep interval.
+    Dynamic sleep interval with randomization.
+    Returns interval in seconds with ±30% random variance.
     """
+    global stats
     now = get_now_local()
     hour = now.hour
     
+    # Determine base interval based on mode
+    base_minutes = NORMAL_MODE_MINS
+    mode_name = "NORMAL"
+    mode_emoji = "🟢"
+    
     # Late night sleep (23h - 5h)
     if hour >= SLEEP_HOUR or hour < 5:
-        print(f"  → 😴 SLEEP MODE (Late): Reminding every {SLEEP_MODE_MINS} minutes")
-        return SLEEP_MODE_MINS * 60
+        base_minutes = SLEEP_MODE_MINS
+        mode_name = "SLEEP"
+        mode_emoji = "😴"
     
-    # Morning pre-work (5h - 8h) - High Frequency as requested
+    # Morning pre-work (5h - 8h)
     elif hour < WORK_START_HOUR:
-        print(f"  → 🌅 MORNING MODE: Broadcasting every {EVENING_MODE_MINS} minute(s)")
-        return EVENING_MODE_MINS * 60
+        base_minutes = MORNING_MODE_MINS
+        mode_name = "MORNING"
+        mode_emoji = "🌅"
         
-    # Evening post-work (17h - 23h) - High Frequency as requested
+    # Evening post-work (17h - 23h)
     elif minutes_left < 0:
-        print(f"  → 🌙 EVENING MODE: Broadcasting every {EVENING_MODE_MINS} minute(s)")
-        return EVENING_MODE_MINS * 60
+        base_minutes = EVENING_MODE_MINS
+        mode_name = "EVENING"
+        mode_emoji = "🌙"
         
     # Final countdown (10 mins before 17h)
     elif minutes_left <= 10:
-        print(f"  → 🔴 FINAL COUNTDOWN: Sending every {FINAL_COUNTDOWN_MINS} minute(s)")
-        return FINAL_COUNTDOWN_MINS * 60
+        base_minutes = FINAL_COUNTDOWN_MINS
+        mode_name = "FINAL COUNTDOWN"
+        mode_emoji = "🔴"
         
-    # Active mode
+    # Active mode (40 mins before 17h)
     elif minutes_left <= 40:
-        print(f"  → 🟡 ACTIVE MODE: Sending every {ACTIVE_MODE_MINS} minutes")
-        return ACTIVE_MODE_MINS * 60
-        
-    # Normal Work mode
-    else:
-        print(f"  → 🟢 NORMAL MODE: Sending every {NORMAL_MODE_MINS} minutes")
-        return NORMAL_MODE_MINS * 60
+        base_minutes = ACTIVE_MODE_MINS
+        mode_name = "ACTIVE"
+        mode_emoji = "🟡"
+    
+    # Apply focus mode multiplier if active
+    if is_focus_time():
+        base_minutes *= FOCUS_MULTIPLIER
+        mode_name += " (Focus)"
+        mode_emoji = "🎯"
+    
+    # Apply randomization
+    interval_seconds, variance = get_randomized_interval(base_minutes)
+    
+    # Track interval for stats
+    stats.last_intervals.append(interval_seconds)
+    
+    # Log with variance info
+    variance_str = f" (variance: {variance:+.0%})" if RANDOM_ENABLED else ""
+    logger.info(f"  → {mode_emoji} {mode_name} MODE: Next in {interval_seconds // 60}m {interval_seconds % 60}s{variance_str}")
+    
+    return interval_seconds
 
 
 def publish_message() -> int:
-    """Main publish function."""
+    """Main publish function with enhanced features."""
+    global stats
     minutes_left = get_minutes_remaining()
     now = get_now_local()
     timestamp = now.strftime('%H:%M:%S')
     hour = now.hour
+    
+    # Check for daily reset (new day)
+    if stats.last_summary_date != now.date():
+        if stats.last_summary_date is not None:
+            stats.reset_daily()
+        stats.last_summary_date = now.date()
+    
+    # Check for daily summary at target hour
+    if DAILY_SUMMARY_ENABLED and hour == DAILY_SUMMARY_HOUR and not stats.daily_summary_sent:
+        if minutes_left <= 0 and minutes_left > -5:  # Within 5 mins of 17:00
+            message = stats.get_daily_summary()
+            mode = "📊 SUMMARY"
+            stats.daily_summary_sent = True
+            logger.info(f"\n[{timestamp}] {mode}")
+            send_mqtt(message)
+            return minutes_left
     
     # Check for sleep mode first (after 23h or before 8h)
     if hour >= SLEEP_HOUR or hour < WORK_START_HOUR:
@@ -1893,10 +2340,92 @@ def publish_message() -> int:
         # BEFORE 17h - Work countdown mode
         message = get_work_message(minutes_left)
         mode = "⏰ COUNTDOWN"
+        
+        # Add Pomodoro reminder if enabled and in work hours
+        if POMODORO_ENABLED and should_send_pomodoro_reminder():
+            pomodoro_msg = get_pomodoro_message()
+            if pomodoro_msg:
+                message += f"\n\n{'─' * 30}\n{pomodoro_msg}"
     
-    print(f"\n[{timestamp}] {mode}")
+    logger.info(f"\n[{timestamp}] {mode}")
     preview = message.replace('\n', ' ')[:120]
-    print(f"  {preview}...")
+    logger.info(f"  {preview}...")
+    
+    send_mqtt(message)
+    stats.add_message(mode)
+    return minutes_left
+
+
+def should_send_pomodoro_reminder() -> bool:
+    """Check if it's time for a Pomodoro reminder."""
+    global stats
+    if not POMODORO_ENABLED:
+        return False
+    
+    now = get_now_local()
+    
+    # Start new Pomodoro session if not active
+    if not stats.pomodoro.active:
+        stats.pomodoro.active = True
+        stats.pomodoro.work_start_time = now
+        stats.pomodoro.current_session += 1
+        return True
+    
+    # Check if work period is complete
+    if stats.pomodoro.work_start_time:
+        elapsed = (now - stats.pomodoro.work_start_time).total_seconds() / 60
+        if not stats.pomodoro.on_break and elapsed >= POMODORO_WORK_MINS:
+            stats.pomodoro.on_break = True
+            stats.pomodoro.total_sessions += 1
+            
+            # Determine break duration
+            if stats.pomodoro.current_session % POMODORO_SESSIONS == 0:
+                break_mins = POMODORO_LONG_BREAK
+            else:
+                break_mins = POMODORO_SHORT_BREAK
+            
+            stats.pomodoro.break_end_time = now + datetime.timedelta(minutes=break_mins)
+            return True
+    
+    # Check if break is complete
+    if stats.pomodoro.on_break and stats.pomodoro.break_end_time:
+        if now >= stats.pomodoro.break_end_time:
+            stats.pomodoro.on_break = False
+            stats.pomodoro.work_start_time = now
+            stats.pomodoro.current_session += 1
+            return True
+    
+    return False
+
+
+def get_pomodoro_message() -> str:
+    """Generate Pomodoro status message."""
+    global stats
+    
+    if stats.pomodoro.on_break:
+        if stats.pomodoro.current_session % POMODORO_SESSIONS == 0:
+            return f"""🍅 POMODORO: Long Break Time!
+
+☕ You've completed {stats.pomodoro.current_session} sessions!
+🎉 Take a {POMODORO_LONG_BREAK} minute break - you earned it!
+🚶 Walk around, stretch, grab a snack!"""
+        else:
+            return f"""🍅 POMODORO: Short Break!
+
+✅ Session {stats.pomodoro.current_session} complete!
+☕ Take a {POMODORO_SHORT_BREAK} minute break!
+😌 Rest your eyes and mind!"""
+    else:
+        remaining = POMODORO_WORK_MINS
+        if stats.pomodoro.work_start_time:
+            elapsed = (get_now_local() - stats.pomodoro.work_start_time).total_seconds() / 60
+            remaining = max(0, POMODORO_WORK_MINS - int(elapsed))
+        
+        return f"""🍅 POMODORO: Session {stats.pomodoro.current_session}
+
+⏰ {remaining} minutes of focused work
+🎯 Stay focused, avoid distractions!
+💪 You've got this!"""
     
     send_mqtt(message)
     return minutes_left
@@ -1904,6 +2433,7 @@ def publish_message() -> int:
 
 def send_mqtt(message: str) -> bool:
     """Sends message via MQTT with retry, includes system metrics."""
+    global stats
     max_retries = 3
     
     # Append system metrics to message
@@ -1925,10 +2455,10 @@ def send_mqtt(message: str) -> bool:
             result = client.publish(MQTT_TOPIC, full_message)
             result.wait_for_publish(timeout=5)
             client.disconnect()
-            print(f"  ✅ Sent to {MQTT_TOPIC} (with system metrics)")
+            logger.info(f"  ✅ Sent to {MQTT_TOPIC} (with system metrics)")
             return True
         except Exception as e:
-            print(f"  ⚠️ MQTT Error (attempt {attempt + 1}): {e}")
+            logger.warning(f"  ⚠️ MQTT Error (attempt {attempt + 1}): {e}")
             if attempt < max_retries - 1:
                 time.sleep(2)
     return False
@@ -1937,7 +2467,8 @@ def send_mqtt(message: str) -> bool:
 # --- MAIN LOOP ---
 if __name__ == "__main__":
     print("=" * 60)
-    print("🚀 SMART BROADCAST TIMER v3.0 - Started!")
+    print(f"🚀 SMART BROADCAST TIMER v{__version__} - Started!")
+    print(f"   Updated: {__updated__}")
     print("=" * 60)
     print(f"📁 Config: {CONFIG_FILE}")
     print(f"📍 Target: {TARGET_HOUR}:00 (UTC+{TIMEZONE_OFFSET})")
@@ -1946,10 +2477,22 @@ if __name__ == "__main__":
     print(f"📡 Broker: {MQTT_BROKER}:{MQTT_PORT}")
     print(f"📨 Topic: {MQTT_TOPIC}")
     print("-" * 60)
+    print("🆕 NEW FEATURES (v2.0.0):")
+    print(f"   • 🎲 Random intervals: {'ON' if RANDOM_ENABLED else 'OFF'} (±{RANDOM_VARIANCE:.0%} variance)")
+    print(f"   • 🍅 Pomodoro timer: {'ON' if POMODORO_ENABLED else 'OFF'} ({POMODORO_WORK_MINS}m work/{POMODORO_SHORT_BREAK}m break)")
+    print(f"   • 🎯 Focus mode: {'ON' if FOCUS_ENABLED else 'OFF'} ({FOCUS_START_HOUR}h-{FOCUS_END_HOUR}h)")
+    print(f"   • 📊 Daily summary: {'ON' if DAILY_SUMMARY_ENABLED else 'OFF'} (at {DAILY_SUMMARY_HOUR}:00)")
+    print("-" * 60)
+    print("⏰ INTERVALS (reduced for faster updates):")
+    print(f"   • Normal: {NORMAL_MODE_MINS}min | Active: {ACTIVE_MODE_MINS}min")
+    print(f"   • Evening: {EVENING_MODE_MINS}min | Morning: {MORNING_MODE_MINS}min")
+    print(f"   • Sleep: {SLEEP_MODE_MINS}min | Countdown: {FINAL_COUNTDOWN_MINS}min")
+    print("-" * 60)
     print("⏰ BEFORE 17:00 (Work Mode):")
     print("   • Countdown + Motivation + Drink reminders")
     print("   • Health reminders (eyes, breaks, breathing)")
     print("   • Productivity tips & programming wisdom")
+    print("   • 🍅 Pomodoro session tracking")
     print("-" * 60)
     print("🌙 17:00-23:00 (Evening Mode):")
     print("   • Weather, quotes, facts, news, jokes")
@@ -1958,11 +2501,11 @@ if __name__ == "__main__":
     print("   • Mindfulness & wisdom content")
     print("-" * 60)
     print("😴 AFTER 23:00 (Sleep Mode):")
-    print("   • Bedtime reminders every 5 minutes")
+    print(f"   • Bedtime reminders every ~{SLEEP_MODE_MINS} minutes")
     print("   • Sleep facts and health tips")
     print("-" * 60)
     # Count content sources
-    total_content_types = 25  # All our content fetchers
+    total_content_types = 30  # All our content fetchers
     print(f"📡 {total_content_types}+ content sources integrated!")
     print(f"🎵 Vietnamese songs from iTunes/ZingMP3/Spotify APIs!")
     print(f"💾 Fallback: {sum(len(s) for s in VIETNAMESE_SONGS_FALLBACK.values())} songs in config")
@@ -1973,11 +2516,13 @@ if __name__ == "__main__":
             # Publish and get remaining minutes
             minutes_left = publish_message()
             
-            # Calculate dynamic sleep interval
+            # Calculate dynamic sleep interval with randomization
             sleep_seconds = get_sleep_interval(minutes_left)
             
-            print(f"  💤 Next broadcast in {sleep_seconds // 60} minute(s)...")
-            print(f"  📊 Stats: {stats.messages_sent} msgs | {stats.api_calls} API calls | Uptime: {stats.get_uptime()}\n")
+            # Display next broadcast time
+            next_time = get_now_local() + datetime.timedelta(seconds=sleep_seconds)
+            logger.info(f"  💤 Next broadcast at {next_time.strftime('%H:%M:%S')} (~{sleep_seconds // 60}m {sleep_seconds % 60}s)")
+            logger.info(f"  📊 Stats: {stats.messages_sent} msgs | {stats.api_calls} API calls | Uptime: {stats.get_uptime()}\n")
             time.sleep(sleep_seconds)
             
         except KeyboardInterrupt:
@@ -1988,11 +2533,15 @@ if __name__ == "__main__":
             print(f"   • API calls: {stats.api_calls}")
             print(f"   • API failures: {stats.api_failures}")
             print(f"   • Songs suggested: {len(stats.songs_suggested)}")
+            print(f"   • Pomodoro sessions: {stats.pomodoro.total_sessions}")
             print(f"   • Uptime: {stats.get_uptime()}")
+            if stats.last_intervals:
+                avg = sum(stats.last_intervals) / len(stats.last_intervals)
+                print(f"   • Avg interval: {avg/60:.1f} minutes")
             print("=" * 60)
             print("Goodbye! 👋")
             break
         except Exception as e:
-            print(f"\n⚠️ Error: {e}")
-            print("  Retrying in 60 seconds...")
+            logger.error(f"\n⚠️ Error: {e}")
+            logger.info("  Retrying in 60 seconds...")
             time.sleep(60)

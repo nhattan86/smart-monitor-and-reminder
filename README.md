@@ -1,10 +1,38 @@
-# Smart Monitor and Reminder 🚀 v1.0.0
+# Smart Monitor and Reminder 🚀 v2.1.0
 
-A Docker-containerized MQTT broadcast service that sends machine monitoring data, motivational messages, weather updates, quotes, Vietnamese song suggestions, **AI-generated content**, and much more!
+A Docker-containerized MQTT broadcast service that sends machine monitoring data, motivational messages, weather updates, quotes, Vietnamese song suggestions, **AI-generated content**, **crazy/funny features**, and much more!
+
+## 🆕 What's New in v2.1.0 - The Chaos Update! 🤪
+
+- **🎲 Random Send Intervals** - Messages now send with ±30% variance for natural timing
+- **🍅 Pomodoro Timer** - Built-in 25/5/15 minute work/break cycles
+- **🎯 Focus Mode** - Quiet hours with reduced message frequency
+- **📊 Daily Summary** - End-of-day statistics at 17:00
+- **⚡ Faster Intervals** - Reduced from 10min to 7min for more updates
+- **🤪 CRAZY FEATURES** - Roasts, chaos mode, achievements, and more!
 
 ## ✨ Features
 
-### 🤖 AI-Generated Content (NEW!)
+### 🤪 Crazy & Funny Features (NEW in v2.1!)
+
+| Feature | Description |
+|---------|-------------|
+| 🔥 **Roast Messages** | The bot roasts you about your work habits |
+| 🌪️ **Chaos Mode** | Unhinged suggestions like "quack at your screen" |
+| 🤔 **Existential Thoughts** | "If you fix a bug but no one reviews your PR..." |
+| 👏 **Sarcastic Motivation** | "WOW, you're still here? That's... commitment?" |
+| 🦑 **Weird Facts** | "Octopuses have three hearts. Your code has zero." |
+| 📧 **Passive Aggressive** | "Per my last reminder... DRINK WATER." |
+| 🔥 **HYPE Mode** | EXTREME MOTIVATION with lots of emojis |
+| 🔺 **Conspiracy Theories** | "What if meetings ARE a simulation?" |
+| 🎮 **Mini Games** | Rock Paper Scissors, word scrambles |
+| 📺 **Plot Twists** | "The bug was YOU all along!" |
+| 🎯 **Vibe Check** | Random vibe status with chaos index |
+| 🥠 **Fortune Cookies** | Silly developer fortunes |
+| 🏆 **Achievements** | Fake achievements like "Bug Whisperer" |
+| 🎬 **Dramatic Countdowns** | "DEFCON 1: {mins} minutes to go-home-o'clock!" |
+
+### 🤖 AI-Generated Content
 
 - **Pollinations AI** - Completely FREE, no API key needed!
 - **DeepInfra** - Optional (free tier with API key)
@@ -67,10 +95,25 @@ A Docker-containerized MQTT broadcast service that sends machine monitoring data
 
 ### ⏰ Smart Scheduling
 
-- **Morning Mode (05:00-08:00)** - High frequency (5 min) to start the day
-- **Work Mode (08:00-17:00)** - 10 min intervals
-- **Evening Mode (17:00-23:00)** - High frequency (5 min) for relaxation
-- **Sleep Mode (23:00-05:00)** - Low frequency (15 min) reminders
+- **Morning Mode (05:00-08:00)** - 3 min intervals to start the day
+- **Work Mode (08:00-17:00)** - 7 min intervals (with ±30% random variance)
+- **Active Mode (Last 40 min)** - 7 min intervals
+- **Final Countdown (Last 10 min)** - 30 second intervals!
+- **Evening Mode (17:00-23:00)** - 3 min intervals for relaxation
+- **Sleep Mode (23:00-05:00)** - 10 min reminders
+
+### 🍅 Pomodoro Timer (NEW in v2.0!)
+
+- **25 min work sessions** (configurable)
+- **5 min short breaks**
+- **15 min long breaks** every 4 sessions
+- **Session tracking** and progress messages
+
+### 🎯 Focus Mode (NEW in v2.0!)
+
+- **Quiet hours** (default 9:00-12:00)
+- **2x interval multiplier** during focus time
+- **Reduced distractions** for deep work
 
 ## 🚀 Quick Start
 
@@ -109,7 +152,7 @@ Sensitive MQTT settings (broker, credentials) are now in `mqtt-info.json` (not c
 ```json
 {
   "mqtt": {
-    "broker": "100.77.88.87",
+    "broker": "127.0.0.1",
     "port": 1883,
     "topic": "office/reminder",
     "client_id": "TimeAnnouncer_AI-Bot",
@@ -135,15 +178,60 @@ Sensitive MQTT settings (broker, credentials) are now in `mqtt-info.json` (not c
 
 ```json
 "intervals": {
-  "normal_mode_minutes": 10,
-  "active_mode_minutes": 10,
-  "final_countdown_minutes": 1,
-  "evening_mode_minutes": 5,
-  "sleep_mode_minutes": 15,
+  "normal_mode_minutes": 7,
+  "active_mode_minutes": 7,
+  "final_countdown_minutes": 0.5,
+  "evening_mode_minutes": 3,
+  "morning_mode_minutes": 3,
+  "sleep_mode_minutes": 10,
   "break_reminder_minutes": 45,
   "eye_reminder_minutes": 20,
   "breathing_reminder_minutes": 60,
   "water_reminder_minutes": 30
+}
+```
+
+### 🎲 Randomization Settings (NEW!)
+
+```json
+"randomization": {
+  "enabled": true,
+  "variance_percent": 0.3,
+  "min_interval_seconds": 30,
+  "max_interval_seconds": 1800
+}
+```
+
+### 🍅 Pomodoro Settings (NEW!)
+
+```json
+"pomodoro": {
+  "enabled": true,
+  "work_minutes": 25,
+  "short_break_minutes": 5,
+  "long_break_minutes": 15,
+  "sessions_before_long_break": 4
+}
+```
+
+### 🎯 Focus Mode Settings (NEW!)
+
+```json
+"focus_mode": {
+  "enabled": false,
+  "quiet_hours_start": 9,
+  "quiet_hours_end": 12,
+  "reduced_frequency_multiplier": 2.0
+}
+```
+
+### 📊 Daily Summary Settings (NEW!)
+
+```json
+"daily_summary": {
+  "enabled": true,
+  "summary_hour": 17,
+  "include_stats": true
 }
 ```
 
@@ -216,14 +304,16 @@ All messages can be customized in `config.json`:
 ## 📁 Project Structure
 
 ```
-smart-broadcast/
-├── app.py              # Main application
+smart-monitor-and-reminder/
+├── app.py              # Main application (v2.1.0)
 ├── config.json         # All configuration (editable!)
-├── Dockerfile          # Docker image definition
+├── mqtt-info.json      # MQTT credentials (not in git)
+├── Dockerfile          # Docker image (Python 3.15)
 ├── docker-compose.yml  # Docker compose config
-├── Makefile           # Convenient commands
-├── requirements.txt   # Python dependencies (paho-mqtt, requests, psutil)
-└── README.md          # This file
+├── Makefile            # Convenient commands
+├── requirements.txt    # Python dependencies
+├── CHANGELOG.md        # Version history
+└── README.md           # This file
 ```
 
 ## 🔧 Dependencies
@@ -233,6 +323,8 @@ The application uses the following Python packages:
 - **paho-mqtt** (>=2.1.0) - MQTT client for message publishing
 - **requests** (>=2.32.3) - HTTP library for API calls
 - **psutil** (>=6.1.1) - System and process utilities for monitoring
+- **python-dateutil** (>=2.9.0) - Better date/time handling
+- **ratelimit** (>=2.2.1) - API rate limiting
 
 All dependencies are automatically installed in the Docker container.
 
@@ -281,23 +373,59 @@ All FREE APIs - no API keys required!
 
 ## 📊 Broadcast Modes
 
-| Time        | Mode    | Interval | Content               |
-| ----------- | ------- | -------- | --------------------- |
-| 05:00-08:00 | Morning | 5 min    | Greeting + Weather    |
-| 08:00-16:50 | Normal  | 10 min   | Countdown + Content   |
-| 16:50-17:00 | Final   | 1 min    | Urgent countdown      |
-| 17:00-23:00 | Evening | 5 min    | Entertainment + Songs |
-| 23:00-05:00 | Sleep   | 15 min   | Sleep reminders       |
+| Time        | Mode    | Interval | Variance | Content               |
+| ----------- | ------- | -------- | -------- | --------------------- |
+| 05:00-08:00 | Morning | 3 min    | ±30%     | Greeting + Weather    |
+| 08:00-16:50 | Normal  | 7 min    | ±30%     | Countdown + Content + Crazy |
+| 16:50-17:00 | Final   | 30 sec   | ±30%     | Urgent countdown      |
+| 17:00-23:00 | Evening | 3 min    | ±30%     | Entertainment + Songs + Chaos |
+| 23:00-05:00 | Sleep   | 10 min   | ±30%     | Sleep reminders       |
 
 ## 🎨 Sample Messages
 
-### Countdown Mode
+### Countdown Mode (with Crazy Features!)
 
 ```
 🔥 You're doing amazing! Keep that momentum going strong!
 
 ⏰ 2h 30m remaining until 17:00
 📅 3 days until weekend!
+
+──────────────────────────────
+🎯 VIBE CHECK
+━━━━━━━━━━━━━━━━━━━
+Current Vibe: caffeinated disaster
+Energy Level: 🤩 ████████░░░
+Chaos Index: 73%
+━━━━━━━━━━━━━━━━━━━
+
+──────────────────────────────
+🏆 ACHIEVEMENT UNLOCKED!
+╔════════════════════════════╗
+║  🦆 Rubber Duck Therapist
+║  ────────────────────────
+║  Explained problems to inanimate objects
+║  
+║  +4521 XP  ⭐⭐⭐⭐
+╚════════════════════════════╝
+```
+
+### Roast Message
+
+```
+🔥 ROAST: You've been staring at that screen so long, your eyes filed a complaint!
+```
+
+### Fortune Cookie
+
+```
+🥠 FORTUNE COOKIE
+━━━━━━━━━━━━━━━━━━━
+🎲 Your next commit will have zero bugs. Just kidding. LOL.
+
+Lucky emoji: 🦆
+Lucky color: #FF69B4
+━━━━━━━━━━━━━━━━━━━
 ```
 
 ### Vietnamese Song
@@ -354,4 +482,14 @@ MIT License - Feel free to use and modify!
 
 ## 🙏 Credits
 
-Built with ❤️ using Python, Docker, and many awesome free APIs!
+Built with ❤️ using Python 3.15, Docker, and many awesome free APIs!
+
+## 📜 Changelog
+
+See [CHANGELOG.md](CHANGELOG.md) for full version history.
+
+### Recent Updates
+
+- **v2.1.0** (2026-01-29) - The Chaos Update! 🤪 Roasts, achievements, vibe checks
+- **v2.0.0** (2026-01-29) - Random intervals, Pomodoro, Focus mode, Daily summary
+- **v1.0.0** (2026-01-24) - Initial release with 30+ content sources
