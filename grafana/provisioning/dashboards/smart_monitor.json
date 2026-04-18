@@ -1,0 +1,177 @@
+{
+  "__inputs": [],
+  "__requires": [
+    {
+      "type": "grafana",
+      "id": "grafana",
+      "name": "Grafana",
+      "version": "13.0.1"
+    },
+    {
+      "type": "datasource",
+      "id": "influxdb",
+      "name": "InfluxDB",
+      "version": "1.0.0"
+    },
+    {
+      "type": "panel",
+      "id": "timeseries",
+      "name": "Time series",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "gauge",
+      "name": "Gauge",
+      "version": ""
+    },
+    {
+      "type": "panel",
+      "id": "stat",
+      "name": "Stat",
+      "version": ""
+    }
+  ],
+  "annotations": { "list": [] },
+  "description": "Smart Monitor — Real-time MQTT telemetry dashboard",
+  "editable": false,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "palette-classic" },
+          "custom": { "lineWidth": 1.5, "fillOpacity": 8 },
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "cpu" },
+            "properties": [{ "id": "displayName", "value": "CPU %" }]
+          },
+          {
+            "matcher": { "id": "byName", "options": "ram" },
+            "properties": [{ "id": "displayName", "value": "RAM %" }]
+          }
+        ]
+      },
+      "gridPos": { "h": 8, "w": 16, "x": 0, "y": 0 },
+      "id": 1,
+      "options": { "tooltip": { "mode": "multi" }, "legend": { "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        {
+          "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+          "rawSql": "SELECT time, cpu FROM mqtt_telemetry WHERE time >= $__timeFrom() AND time <= $__timeTo() AND cpu IS NOT NULL ORDER BY time ASC",
+          "refId": "CPU"
+        },
+        {
+          "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+          "rawSql": "SELECT time, ram FROM mqtt_telemetry WHERE time >= $__timeFrom() AND time <= $__timeTo() AND ram IS NOT NULL ORDER BY time ASC",
+          "refId": "RAM"
+        }
+      ],
+      "title": "CPU & RAM Usage",
+      "type": "timeseries"
+    },
+    {
+      "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 60 },
+              { "color": "red", "value": 80 }
+            ]
+          },
+          "unit": "celsius",
+          "min": 0,
+          "max": 100
+        }
+      },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "id": 2,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "targets": [
+        {
+          "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+          "rawSql": "SELECT time, temp FROM mqtt_telemetry WHERE time >= now() - INTERVAL '10 minutes' AND temp IS NOT NULL ORDER BY time DESC LIMIT 1",
+          "refId": "TEMP"
+        }
+      ],
+      "title": "System Temperature",
+      "type": "gauge"
+    },
+    {
+      "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 30 },
+              { "color": "red", "value": 10 }
+            ]
+          },
+          "unit": "m",
+          "displayName": "Time Remaining"
+        }
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 0, "y": 8 },
+      "id": 3,
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "orientation": "auto", "textMode": "auto" },
+      "targets": [
+        {
+          "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+          "rawSql": "SELECT time, minutes_remaining FROM mqtt_telemetry WHERE time >= now() - INTERVAL '5 minutes' AND minutes_remaining IS NOT NULL ORDER BY time DESC LIMIT 1",
+          "refId": "COUNTDOWN"
+        }
+      ],
+      "title": "Countdown",
+      "type": "stat"
+    },
+    {
+      "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+      "fieldConfig": {
+        "defaults": {
+          "color": { "mode": "thresholds" },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "green", "value": null }]
+          }
+        }
+      },
+      "gridPos": { "h": 4, "w": 8, "x": 8, "y": 8 },
+      "id": 4,
+      "options": { "reduceOptions": { "calcs": ["count"] } },
+      "targets": [
+        {
+          "datasource": { "type": "influxdb", "uid": "influxdb-v3" },
+          "rawSql": "SELECT time, payload FROM mqtt_telemetry WHERE time >= $__timeFrom() AND time <= $__timeTo()",
+          "refId": "MSG_COUNT"
+        }
+      ],
+      "title": "Total Messages",
+      "type": "stat"
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 39,
+  "tags": ["smart-monitor", "mqtt", "influxdb"],
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "Asia/Ho_Chi_Minh",
+  "title": "Smart Monitor — MQTT Telemetry",
+  "uid": "smart-monitor-v3",
+  "version": 1
+}

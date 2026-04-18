@@ -1,0 +1,53 @@
+/* ── GPU-accelerated animations only (transform + opacity) ── */
+/* prefers-reduced-motion supported throughout               */
+
+@keyframes skeleton-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+@keyframes dot-pulse {
+  0%, 100% { transform: scale(1);   opacity: 1; }
+  50%       { transform: scale(1.5); opacity: 0.6; }
+}
+
+@keyframes fade-slide-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes entry-flash {
+  0%   { background: rgba(46, 204, 113, 0.12); }
+  100% { background: transparent; }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+/* ── Applied animation classes ───────────────────────────── */
+.status-dot.connected {
+  animation: dot-pulse 2.4s ease-in-out infinite;
+}
+
+.mqtt-entry.new {
+  animation: entry-flash 1.2s ease-out forwards;
+}
+
+.widget-load {
+  animation: fade-slide-in 0.3s ease-out both;
+}
+
+.icon-spin {
+  display: inline-block;
+  animation: spin 1.2s linear infinite;
+}
+
+/* No animation for users who prefer that */
+@media (prefers-reduced-motion: reduce) {
+  .status-dot.connected  { animation: none; }
+  .mqtt-entry.new        { animation: none; }
+  .widget-load           { animation: none; }
+  .icon-spin             { animation: none; }
+}

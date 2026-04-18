@@ -1,0 +1,16 @@
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB-v3
+    type: influxdb
+    uid: influxdb-v3
+    url: http://influxdb:8181
+    access: proxy
+    isDefault: true
+    jsonData:
+      version: SQL
+      httpMode: POST
+      dbName: smart_monitor
+    secureJsonData:
+      token: "${INFLUXDB_TOKEN}"
+    editable: false

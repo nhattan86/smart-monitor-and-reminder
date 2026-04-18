@@ -1,0 +1,10 @@
+# Ingestion Service — MQTT to InfluxDB 3 bridge
+# Pinned to exact stable versions (April 2026)
+paho-mqtt==2.1.0
+influxdb3-python==0.10.0
+python-dotenv==1.1.0
+
+# Testing
+pytest==8.3.5
+pytest-asyncio==0.24.0
+pytest-mock==3.14.0

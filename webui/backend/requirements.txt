@@ -1,0 +1,15 @@
+# Web UI Backend — FastAPI + WebSocket
+# Pinned to latest stable (April 2026)
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+httpx==0.28.1
+pydantic==2.11.3
+paho-mqtt==2.1.0
+python-dotenv==1.1.0
+apscheduler==3.11.0
+
+# Testing
+pytest==8.3.5
+pytest-asyncio==0.24.0
+pytest-mock==3.14.0
+httpx==0.28.1

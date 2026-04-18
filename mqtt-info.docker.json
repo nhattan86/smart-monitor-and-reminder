@@ -1,0 +1,10 @@
+{
+  "mqtt": {
+    "broker": "mosquitto",
+    "port": 1883,
+    "topic": "office/reminder",
+    "client_id": "smart-monitor-and-reminder",
+    "username": "",
+    "password": ""
+  }
+}

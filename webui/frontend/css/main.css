@@ -1,0 +1,182 @@
+/* ============================================================
+   DESIGN COMMITMENT: "Clean Line-Art Terminal"
+   - Topology: Asymmetric 3-column. No hero split.
+   - Geometry: Sharp 0-2px borders. Radius ≤ 4px max.
+   - Palette: Warm off-white · near-black ink · signal-green
+   - Typography: JetBrains Mono (data) + Inter (prose)
+   - Animation: GPU-only transform/opacity. Spring physics.
+   - Cliché Liquidation: No glass, no mesh, no bento grid, no purple.
+   ============================================================ */
+
+/* ── Design Tokens ────────────────────────────────────────── */
+:root {
+  --bg:         #F5F5F0;
+  --surface:    #EEEEE8;
+  --ink:        #1A1A1A;
+  --ink-muted:  #5A5A52;
+  --accent:     #2ECC71;
+  --accent-dim: #1A7A44;
+  --danger:     #E74C3C;
+  --warn:       #F39C12;
+  --border:     #D0D0C8;
+  --border-strong: #B0B0A8;
+
+  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font-sans: 'Inter', system-ui, sans-serif;
+
+  --gap: 1px;
+  --pad: 1.25rem;
+  --radius: 0px;
+}
+
+/* ── Reset ───────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  overflow: hidden;
+}
+
+/* ── Grid Shell ──────────────────────────────────────────── */
+#app {
+  display: grid;
+  grid-template-rows: 2.75rem 1fr;
+  grid-template-columns: 1fr;
+  height: 100dvh;
+  outline: 1px solid var(--border);
+}
+
+/* ── Header ──────────────────────────────────────────────── */
+#header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--ink);
+  color: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+#header .brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 600;
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.status-dot.disconnected { background: var(--danger); animation: none; }
+.status-dot.reconnecting { background: var(--warn); }
+
+#header .meta {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  color: #AAA8A0;
+}
+
+/* ── Content Grid ────────────────────────────────────────── */
+#content {
+  display: grid;
+  grid-template-columns: 38% 1px 30% 1px 1fr;
+  height: 100%;
+  overflow: hidden;
+}
+
+.divider {
+  background: var(--border-strong);
+  width: 1px;
+  align-self: stretch;
+}
+
+/* ── Panel Base ──────────────────────────────────────────── */
+.panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.panel-label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  padding: 0.5rem var(--pad);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panel-label .badge {
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.6rem;
+  padding: 0 0.4rem;
+  line-height: 1.6;
+}
+
+.panel-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--pad);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+/* ── Right Column stacks vertically ─────────────────────── */
+#col-right {
+  display: grid;
+  grid-template-rows: auto 1px auto 1px 1fr;
+  overflow: hidden;
+}
+
+#col-right .divider-h {
+  background: var(--border);
+  height: 1px;
+}
+
+/* ── Typography ──────────────────────────────────────────── */
+.mono { font-family: var(--font-mono); }
+.muted { color: var(--ink-muted); }
+.accent { color: var(--accent); }
+.danger { color: var(--danger); }
+
+/* ── Scrollbar ───────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 2px; }
+
+/* ── Loading skeleton ────────────────────────────────────── */
+.skeleton {
+  background: linear-gradient(90deg, var(--surface) 25%, var(--bg) 50%, var(--surface) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s infinite;
+  height: 0.85em;
+  border-radius: 2px;
+  margin-bottom: 0.4rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton { animation: none; }
+}

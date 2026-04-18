@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Monitor — Real-Time Dashboard</title>
+  <meta name="description" content="Real-time IoT monitoring dashboard showing MQTT telemetry, system metrics, weather, quotes, and trending repositories." />
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+
+  <!-- Styles -->
+  <link rel="stylesheet" href="css/main.css" />
+  <link rel="stylesheet" href="css/widgets.css" />
+  <link rel="stylesheet" href="css/animations.css" />
+</head>
+<body>
+  <div id="app">
+
+    <!-- ── Header ────────────────────────────────────────────── -->
+    <header id="header" role="banner">
+      <div class="brand">
+        <span id="status-dot" class="status-dot disconnected" role="status" aria-label="Connection status"></span>
+        <span>📡 SMART MONITOR</span>
+      </div>
+      <div class="meta">
+        <span id="status-label" class="mono">CONNECTING…</span>
+        <span id="clock" class="mono" aria-live="polite">--:--:--</span>
+        <span class="mono muted">HCM · UTC+7</span>
+      </div>
+    </header>
+
+    <!-- ── Content ───────────────────────────────────────────── -->
+    <main id="content" role="main">
+
+      <!-- Column 1: MQTT Live Feed (38%) -->
+      <section class="panel" id="panel-mqtt" aria-label="MQTT Live Feed">
+        <div class="panel-label">
+          MQTT Live Feed
+          <span class="badge mono" id="mqtt-count">0 msgs</span>
+        </div>
+        <div class="panel-body" id="mqtt-list" role="log" aria-live="polite" aria-label="MQTT messages"></div>
+      </section>
+
+      <div class="divider" role="separator"></div>
+
+      <!-- Column 2: Weather + Quote (30%) -->
+      <section class="panel" id="col-mid" aria-label="Weather and Quote">
+        <!-- Weather -->
+        <div class="panel-label">Weather · HCMC</div>
+        <div class="panel-body" id="weather-body" style="max-height:11rem;">
+          <div class="skeleton" style="width:60%"></div>
+          <div class="skeleton" style="width:40%;margin-top:.5rem"></div>
+        </div>
+
+        <div style="height:1px;background:var(--border)"></div>
+
+        <!-- Daily Quote -->
+        <div class="panel-label">Daily Quote</div>
+        <div class="panel-body" id="quote-body" style="max-height:9rem;">
+          <div class="skeleton"></div>
+          <div class="skeleton" style="width:70%"></div>
+        </div>
+
+        <div style="height:1px;background:var(--border)"></div>
+
+        <!-- News -->
+        <div class="panel-label">Headlines</div>
+        <div class="panel-body" id="news-body" style="flex:1;overflow-y:auto;">
+          <div class="skeleton"></div>
+          <div class="skeleton" style="width:80%"></div>
+          <div class="skeleton" style="width:90%"></div>
+        </div>
+      </section>
+
+      <div class="divider" role="separator"></div>
+
+      <!-- Column 3: GitHub Trending (remaining) -->
+      <section class="panel" id="panel-github" aria-label="GitHub Trending Repositories">
+        <div class="panel-label">
+          GitHub Trending
+          <span class="badge mono">daily</span>
+        </div>
+        <div class="panel-body" id="github-body">
+          <div class="skeleton"></div>
+          <div class="skeleton" style="width:90%"></div>
+          <div class="skeleton" style="width:80%"></div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Scripts (ES Modules) -->
+  <script type="module" src="js/app.js"></script>
+
+  <script>
+    // Live message counter
+    const countEl = document.getElementById('mqtt-count');
+    let count = 0;
+    const _origDispatch = EventTarget.prototype.dispatchEvent;
+    window.addEventListener('mqtt-message', () => {
+      count++;
+      if (countEl) countEl.textContent = `${count} msgs`;
+    });
+  </script>
+</body>
+</html>
